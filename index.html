@@ -409,6 +409,27 @@
   .conv-fixed-item { padding: 9px 10px; font-size: 12px; line-height: 1.7; border-top: 1px solid #C9E0F2; background: #E8F3FB; }
   .conv-fixed-item b { color: var(--primary-dark); }
 
+  /* ====== 蒸煮时长卡片（体重页最下方） ====== */
+  .cook-row { display: flex; align-items: flex-end; gap: 8px; }
+  .cook-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .cook-field label { font-size: 11px; color: var(--text-light); font-weight: 600; }
+  .cook-field input { font-size: 14px; padding: 9px 10px; }
+  .cook-field-min { flex: 0 0 34%; }
+  .cook-log-title { font-size: 12px; font-weight: 700; color: var(--primary-dark); margin: 14px 0 6px; }
+  .cook-log-title span { font-weight: 500; color: var(--text-light); }
+  /* 固定高度正好显示 10 条（每行 36px），超出用滑动条上拉下拉 */
+  .cook-log {
+    max-height: 364px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    border: 1.5px solid var(--border); border-radius: 8px;
+  }
+  .cook-log-empty { padding: 14px 10px; text-align: center; font-size: 12px; color: var(--text-light); }
+  .cook-item { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border); font-size: 13px; min-height: 36px; }
+  .cook-item:last-child { border-bottom: none; }
+  .cook-item .ci-name { flex: 1; min-width: 0; font-weight: 700; color: var(--primary-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cook-item .ci-min { flex: 0 0 auto; color: var(--text); font-weight: 600; }
+  .cook-item .ci-min small { color: var(--text-light); font-weight: 400; }
+  .cook-item .ci-del { flex: 0 0 auto; border: none; background: transparent; color: var(--danger); font-size: 15px; cursor: pointer; padding: 0 2px; }
+
   /* 内滑条容器：历史记录 / 饮食掉秤榜 */
   .hist-scroll, .diet-scroll {
     min-height: 576px; max-height: 576px; overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -434,10 +455,10 @@
   .anniv-list-table th:nth-child(5), .anniv-list-table td:nth-child(5) { width: 64px; }
   .anniv-list-table .btn-danger { padding: 4px 8px; font-size: 11px; }
 
-  .period-hist-table { table-layout: fixed; width: 336px; min-width: 0; border-collapse: collapse; }
+  .period-hist-table { table-layout: fixed; width: 352px; min-width: 0; border-collapse: collapse; }
   .period-hist-table th, .period-hist-table td { border-bottom: 1px solid var(--border); padding: 10px 4px; font-size: 12px; text-align: center; vertical-align: middle; }
-  /* 开始日期6字=96, 距离上次/修改/删除各5字=80 */
-  .period-hist-table th:nth-child(1), .period-hist-table td:nth-child(1) { width: 96px; }
+  /* 开始日期7字=112, 距离上次/修改/删除各5字=80 */
+  .period-hist-table th:nth-child(1), .period-hist-table td:nth-child(1) { width: 112px; }
   .period-hist-table th:nth-child(2), .period-hist-table td:nth-child(2),
   .period-hist-table th:nth-child(3), .period-hist-table td:nth-child(3),
   .period-hist-table th:nth-child(4), .period-hist-table td:nth-child(4) { width: 80px; }
@@ -691,6 +712,24 @@
 
       <div class="conv-log-title">📝 换算记录 <span id="convLogCount"></span></div>
       <div id="convLog" class="conv-log"></div>
+    </div>
+
+    <!-- 蒸煮时长（体重页最下方） -->
+    <div class="card">
+      <div class="card-title"><span class="icon">⏲️</span>蒸煮时长</div>
+      <div class="cook-row">
+        <div class="cook-field">
+          <label>饮食名字</label>
+          <input type="text" id="cookName" placeholder="如：红薯 / 鸡胸肉" autocomplete="off">
+        </div>
+        <div class="cook-field cook-field-min">
+          <label>时长（分钟）</label>
+          <input type="number" id="cookMin" step="any" placeholder="如 15">
+        </div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="saveCookRecord()">添加记录</button>
+      <div class="cook-log-title">📋 蒸煮记录 <span id="cookLogCount"></span></div>
+      <div id="cookLog" class="cook-log"></div>
     </div>
   </div>
 
@@ -1681,6 +1720,51 @@ function clearConv() {
   goalBox.textContent = '请输入身高和目标 BMI';
 }
 
+// ====== 蒸煮时长：饮食名字 + 分钟数，可增删，滑动查看 ======
+const COOK_KEY = 'dr_cook_v1';  // [{id, name, min, ts}]
+function loadCookLog() {
+  try { const a = JSON.parse(localStorage.getItem(COOK_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+  catch (e) { return []; }
+}
+function renderCookLog() {
+  const box = document.getElementById('cookLog'); if (!box) return;
+  const list = loadCookLog();
+  const cnt = document.getElementById('cookLogCount');
+  if (cnt) cnt.textContent = list.length ? '共 ' + list.length + ' 条' : '';
+  if (!list.length) { box.innerHTML = '<div class="cook-log-empty">暂无蒸煮记录</div>'; return; }
+  box.innerHTML = list.map(it => {
+    const min = Number(it.min);
+    const minTxt = isNaN(min) ? String(it.min || '') : String(+min.toFixed(2));
+    return '<div class="cook-item">'
+      + '<span class="ci-name" title="' + convEsc(it.name || '') + '">' + convEsc(it.name || '未命名') + '</span>'
+      + '<span class="ci-min">' + minTxt + ' <small>分钟</small></span>'
+      + '<button class="ci-del" title="删除" onclick="deleteCookRecord(\'' + convEsc(it.id) + '\')">✕</button>'
+      + '</div>';
+  }).join('');
+}
+function saveCookRecord() {
+  const nameEl = document.getElementById('cookName');
+  const minEl = document.getElementById('cookMin');
+  const name = (nameEl.value || '').trim();
+  const min = parseFloat(minEl.value);
+  if (!name) { alert('请填写饮食名字'); return; }
+  if (isNaN(min)) { alert('请填写时长（分钟）'); return; }
+  const list = loadCookLog();
+  list.unshift({
+    id: String(Date.now()) + '-' + Math.random().toString(36).slice(2, 7),
+    name: name, min: +min.toFixed(2), ts: Date.now()
+  });
+  localStorage.setItem(COOK_KEY, JSON.stringify(list));
+  nameEl.value = '';
+  minEl.value = '';
+  renderCookLog();
+}
+function deleteCookRecord(id) {
+  const list = loadCookLog().filter(x => String(x.id) !== String(id));
+  localStorage.setItem(COOK_KEY, JSON.stringify(list));
+  renderCookLog();
+}
+
 function totalChangeJin(list) {
   if (list.length < 2) return '--';
   const sorted = list.slice().sort((a, b) => a.date < b.date ? -1 : 1);
@@ -2585,7 +2669,7 @@ function closeWeeklyModal() {
 // 导出全部记录数据为 JSON 文件
 function exportAllData() {
   const data = {};
-  const jsonKeys = ['dr_period_v1', 'dr_weight_v1', 'dr_anniv_v1', 'dr_diet_v1', 'dr_bill_month_v1', 'dr_bill_year_v1', 'dr_cycles_v1', 'dr_conv_log_v1', 'dr_goal_v1'];
+  const jsonKeys = ['dr_period_v1', 'dr_weight_v1', 'dr_anniv_v1', 'dr_diet_v1', 'dr_bill_month_v1', 'dr_bill_year_v1', 'dr_cycles_v1', 'dr_conv_log_v1', 'dr_goal_v1', 'dr_cook_v1'];
   jsonKeys.forEach(k => {
     try { data[k] = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { data[k] = null; }
   });
@@ -2682,7 +2766,8 @@ function importAllData(input) {
         'dr_anniv_v1':  (a, b) => mergeById(a, b, 'ts'),
         'dr_diet_v1':   (a, b) => mergeByFullRecord(a, b),
         'dr_cycles_v1': (a, b) => unionStrings(a, b),
-        'dr_conv_log_v1': (a, b) => mergeById(a, b, 'id')
+        'dr_conv_log_v1': (a, b) => mergeById(a, b, 'id'),
+        'dr_cook_v1':    (a, b) => mergeById(a, b, 'id')
       };
       Object.keys(arrayMerge).forEach(k => {
         if (data[k] === undefined || data[k] === null) return;
@@ -2747,6 +2832,7 @@ function renderAll() {
   renderAnniv();
   renderBill();
   try { renderGoalRefs(); } catch (e) {}
+  try { renderCookLog(); } catch (e) {}
 }
 function init() {
   // 顶部日期（仅体重页显示）
@@ -2773,10 +2859,11 @@ function init() {
   renderAnniv();
   checkWeeklyPopup();
   restoreConvTools();
+  renderCookLog();
 }
 
 // ====== 云端同步（自托管后端）======
-const SYNC_KEYS_JSON = ['dr_period_v1','dr_weight_v1','dr_anniv_v1','dr_diet_v1','dr_bill_month_v1','dr_bill_year_v1','dr_cycles_v1','dr_conv_log_v1','dr_goal_v1'];
+const SYNC_KEYS_JSON = ['dr_period_v1','dr_weight_v1','dr_anniv_v1','dr_diet_v1','dr_bill_month_v1','dr_bill_year_v1','dr_cycles_v1','dr_conv_log_v1','dr_goal_v1','dr_cook_v1'];
 const SYNC_KEYS_RAW  = ['dr_cycle_v1'];
 const SYNC_KEYS = SYNC_KEYS_JSON.concat(SYNC_KEYS_RAW);
 const LS_SYNC_SERVER = 'dr_sync_server';
